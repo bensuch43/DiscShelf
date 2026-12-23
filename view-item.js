@@ -5,9 +5,10 @@ import { validateBarcode, normaliseBarcode } from './ean.js';
 import { valueDetail } from './value.js';
 import { collectionsContaining, setMembership, enrichEntries } from './collections.js';
 import {
-  clone, view, setActiveTab, fillSelect, toast, undoable, nowIso, newId, poster, plural, el, takePrefill, formatDate,
+  clone, view, setActiveTab, fillSelect, toast, undoable, nowIso, newId, poster, plural, el, takePrefill, setPrefill, formatDate,
 } from './ui.js';
 import { wireLookup } from './view-lookup.js';
+import { getAddDefaults, setAddDefaults } from './bulk.js';
 
 const TEXT_FIELDS = ['title', 'year', 'discCount', 'ean', 'format', 'packaging', 'region', 'condition',
   'distributor', 'edition', 'purchasedFrom', 'purchasedOn', 'notes'];
@@ -23,6 +24,10 @@ export async function renderItemForm({ id }, ctx) {
   root.replaceChildren(clone('tpl-item-form'));
   const form = root.querySelector('#item-form');
   const f = form.elements;
+  if (!existing) {
+    root.querySelector('[data-slot="modes"]').replaceChildren(clone('tpl-add-modes'));
+    root.querySelector('.add-modes [data-mode="one"]').setAttribute('aria-current', 'page');
+  }
   fillSelect(f.format, CONFIG.formats);
   fillSelect(f.packaging, CONFIG.packaging);
   fillSelect(f.region, CONFIG.regions);
@@ -43,6 +48,10 @@ export async function renderItemForm({ id }, ctx) {
     for (const key of TEXT_FIELDS) if (existing[key] != null) f[key].value = String(existing[key]);
     f.pricePaid.value = penceToInput(existing.pricePaid);
     f.estimatedValue.value = penceToInput(existing.estimatedValue);
+    // Open "More details" when any of its fields has something in it.
+    if (['edition', 'distributor', 'discCount', 'estimatedValue', 'purchasedFrom', 'purchasedOn', 'notes'].some((k) => existing[k] != null && existing[k] !== '')) {
+      form.querySelector('[data-field="more"]').open = true;
+    }
     const del = form.querySelector('[data-action="delete"]');
     del.hidden = false;
     del.addEventListener('click', async () => {
@@ -66,6 +75,18 @@ export async function renderItemForm({ id }, ctx) {
       f.title.value = prefill.record.title || '';
       if (prefill.record.year) f.year.value = String(prefill.record.year);
     }
+    // Remembered from your last added disc: format and condition (or kept from "Save and add another").
+    const keep = prefill?.keep || {};
+    const sticky = getAddDefaults();
+    f.format.value = keep.format || sticky.format;
+    f.packaging.value = keep.packaging || 'Standard';
+    f.condition.value = keep.condition ?? sticky.condition ?? '';
+    if (keep.purchasedFrom || keep.purchasedOn) {
+      f.purchasedFrom.value = keep.purchasedFrom || '';
+      f.purchasedOn.value = keep.purchasedOn || '';
+      form.querySelector('[data-field="more"]').open = true;
+    }
+    form.querySelector('[data-action="save-another"]').hidden = false;
     // New items: region follows format until the user picks one themselves.
     let regionTouched = false;
     const applyDefaultRegion = () => {
@@ -74,6 +95,7 @@ export async function renderItemForm({ id }, ctx) {
     f.region.addEventListener('change', () => { regionTouched = true; });
     f.format.addEventListener('change', applyDefaultRegion);
     applyDefaultRegion();
+    if (keep.region) { f.region.value = keep.region; regionTouched = true; }
   }
 
   const eanNote = form.querySelector('[data-note="ean"]');
@@ -118,10 +140,20 @@ export async function renderItemForm({ id }, ctx) {
   queueMicrotask(syncBoxes);
   if (prefill?.returnTo) form.querySelector('[data-action="cancel"]').href = prefill.returnTo;
 
-  wireLookup(form, extra, { onPosterChange: showPoster });
+  const lookup = wireLookup(form, extra, { onPosterChange: showPoster });
+  if (existing && !existing.tmdbId && existing.matchState === 'ambiguous' && existing.candidates?.length) {
+    lookup.showCandidates(existing.candidates, 'TMDB found more than one possible match. Pick the right one, then Save:');
+  } else if (existing && !existing.tmdbId && existing.matchState === 'notfound') {
+    lookup.note('TMDB didn\'t recognise this title. Edit the title and tap Search title to try again.');
+  }
 
+  // "Save and add another" submits the same form with this flag set.
+  let addAnother = false;
+  form.querySelector('[data-action="save-another"]').addEventListener('click', () => { addAnother = true; form.requestSubmit(); });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    const another = addAnother;
+    addAnother = false;
     const errorEl = form.querySelector('[data-error]');
     const errors = [];
     const title = f.title.value.trim();
@@ -165,12 +197,27 @@ export async function renderItemForm({ id }, ctx) {
       createdAt: existing?.createdAt || now,
       updatedAt: now,
     };
+    if (item.tmdbId) {
+      item.matchState = 'matched';
+      delete item.candidates;
+    } else if (existing && existing.title !== item.title) {
+      item.matchState = null; // title changed: let background matching try again
+      delete item.candidates;
+    }
     await db.put('items', item);
+    if (!existing) setAddDefaults({ ...getAddDefaults(), format: item.format, condition: item.condition || '' });
     // Apply collection ticks, and give matching pasted titles this disc's TMDB details.
     for (const { c, box } of boxes) {
       let next = touched.has(c.id) ? setMembership(c, item, box.checked, now) : c;
       next = enrichEntries(next, [item], now);
       if (next !== c) await db.put('collections', next);
+    }
+    if (another) {
+      setPrefill({ keep: { format: item.format, packaging: item.packaging, region: item.region, condition: item.condition, purchasedFrom: item.purchasedFrom, purchasedOn: item.purchasedOn } });
+      toast(`Added "${title}". Next one:`);
+      ctx.rerender();
+      window.scrollTo(0, 0);
+      return;
     }
     toast(existing ? 'Saved.' : `Added "${title}".`);
     location.hash = prefill?.returnTo || '#/collection';

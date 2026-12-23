@@ -12,6 +12,11 @@ test.afterEach(async ({}, testInfo) => {
   expect(testInfo.errors_, 'console errors').toEqual([]);
 });
 
+async function openMore(page) {
+  const more = page.locator('details.more');
+  if (!(await more.evaluate((d) => d.open))) await page.getByText('More details', { exact: false }).first().click();
+}
+
 async function addItem(page, data) {
   await page.goto('./#/add');
   await page.getByLabel('Title').fill(data.title);
@@ -19,10 +24,11 @@ async function addItem(page, data) {
   if (data.ean) await page.getByLabel('Barcode (EAN/UPC)').fill(data.ean);
   if (data.format) await page.getByLabel('Format').selectOption(data.format);
   if (data.packaging) await page.getByLabel('Packaging').selectOption(data.packaging);
+  if (data.distributor || data.estimate) await openMore(page);
   if (data.distributor) await page.getByLabel('Distributor').fill(data.distributor);
   if (data.paid) await page.getByLabel('Price paid (£)').fill(data.paid);
   if (data.estimate) await page.getByLabel('Estimated value (£)').fill(data.estimate);
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveURL(/#\/collection$/);
 }
 
@@ -48,7 +54,7 @@ test('add items manually and see totals in GBP', async ({ page }) => {
   await expect(totalsText(page, 'count')).toHaveText('3');
   await expect(totalsText(page, 'paid')).toHaveText('£32.50');
   await expect(totalsText(page, 'value')).toHaveText('£47.50');
-  await expect(totalsText(page, 'unpriced')).toHaveText(/1 item with no price/);
+  await expect(totalsText(page, 'unpriced')).toHaveText(/1 disc with no price/);
   const row = page.locator('.item-row', { hasText: 'Man of Steel (2013)' });
   await expect(row).toContainText('Blu-ray · Steelbook · Blu-ray B · Warner');
   await expect(row).toContainText('£12.50');
@@ -81,8 +87,9 @@ test('edit and delete an item', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Edit disc' })).toBeVisible();
   await expect(page.getByLabel('Price paid (£)')).toHaveValue('5.00');
   await page.getByLabel('Title').fill('Heat (Director\'s Definitive Edition)');
+  await openMore(page);
   await page.getByLabel('Estimated value (£)').fill('£18.99');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.item-row')).toContainText('£18.99');
 
   await page.locator('.item-row').click();
@@ -93,12 +100,12 @@ test('edit and delete an item', async ({ page }) => {
 
 test('validation: title required, bad price and barcode warnings', async ({ page }) => {
   await page.goto('./#/add');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('[data-error]')).toContainText('Enter a title.');
 
   await page.getByLabel('Title').fill('Test');
   await page.getByLabel('Price paid (£)').fill('12.999');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('[data-error]')).toContainText('Price paid must be an amount');
 
   await page.getByLabel('Barcode (EAN/UPC)').fill('5051892145328');

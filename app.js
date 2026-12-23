@@ -4,6 +4,9 @@ import * as db from './db.js';
 import { view, showBanner, el, applyTheme } from './ui.js';
 import { renderCollection } from './view-discs.js';
 import { renderItemForm } from './view-item.js';
+import { renderQuickAdd } from './view-add-quick.js';
+import { renderAddList } from './view-add-list.js';
+import { matchBannerState } from './view-discs.js';
 import { renderWants, renderWantForm, renderWantDetail } from './view-wants.js';
 import { renderSettings } from './view-settings.js';
 import { renderShared } from './view-shared.js';
@@ -17,6 +20,8 @@ let routeSeq = 0;
 function resolve(hash) {
   const parts = (hash || '#/collection').replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   const [page, a, b] = parts;
+  if (page === 'add' && a === 'quick') return [renderQuickAdd, {}];
+  if (page === 'add' && a === 'list') return [renderAddList, {}];
   if (page === 'add') return [renderItemForm, { id: null }];
   if (page === 'item' && a) return [renderItemForm, { id: a }];
   if (page === 'wants' && a === 'new') return [renderWantForm, { id: null }];
@@ -120,6 +125,19 @@ function registerServiceWorker() {
 }
 
 addEventListener('hashchange', () => route({ animate: true }));
+// Background TMDB matching for discs: live progress on the Discs banner, refresh when done.
+addEventListener('discshelf:items-matching', async (e) => {
+  const onDiscs = ['', '#/', '#/collection'].includes(location.hash);
+  if (!onDiscs) return;
+  const banner = document.getElementById('match-banner');
+  if (e.detail.running && banner) {
+    banner.hidden = false;
+    banner.querySelector('[data-field="matchText"]').textContent = `Matching discs with TMDB… ${e.detail.done} of ${e.detail.total}`;
+    banner.querySelectorAll('button').forEach((b) => { b.hidden = true; });
+    return;
+  }
+  if (!e.detail.running) route({ keepScroll: true });
+});
 addEventListener('discshelf:collection-updated', (e) => {
   if (location.hash === `#/collections/${encodeURIComponent(e.detail.id)}`) route({ keepScroll: true });
 });

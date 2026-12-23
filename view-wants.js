@@ -9,6 +9,44 @@ import {
   retailerLink, formatDate,
 } from './ui.js';
 import { wireLookup } from './view-lookup.js';
+import {
+  getWorker, ebaySearch, ebayConditionsAtLeast, conditionFromEbay, cheapestListing,
+} from './ebay.js';
+
+const AUTO_NOTE = 'eBay check';
+
+/** Search eBay for a want: by barcode when it has one, otherwise by title + format. */
+export async function searchEbayForWant(want, limit = 10) {
+  const byTitle = !want.ean;
+  const query = want.ean || [want.title, want.format].filter(Boolean).join(' ');
+  const r = await ebaySearch(query, { conditions: ebayConditionsAtLeast(want.wantedCondition), limit });
+  return { ...r, byTitle, query, cheapest: r.status === 'ok' ? cheapestListing(r.items) : null };
+}
+
+/**
+ * Record an eBay listing as a price on the want. For automatic checks, a repeat
+ * of the same listing at the same price just refreshes its date (no clutter).
+ */
+export async function logEbayListing(want, listing, { auto = false } = {}) {
+  const now = nowIso();
+  const entry = {
+    wantId: want.id, ean: want.ean || null, retailer: 'eBay UK',
+    price: listing.pricePence, postage: listing.postagePence ?? 0,
+    condition: conditionFromEbay(listing.conditionId), seenOn: todayIso(),
+    url: listing.url || null, note: auto ? AUTO_NOTE : (listing.title || '').slice(0, 120) || null,
+  };
+  if (auto) {
+    const logs = (await db.getAll('priceLog')).filter((l) => l.wantId === want.id && l.note === AUTO_NOTE)
+      .sort((a, b) => (b.seenOn || '').localeCompare(a.seenOn || ''));
+    const last = logs[0];
+    if (last && last.price === entry.price && last.postage === entry.postage && last.url === entry.url && last.condition === entry.condition) {
+      await db.put('priceLog', { ...last, seenOn: entry.seenOn, updatedAt: now });
+      return { updated: true };
+    }
+  }
+  await db.put('priceLog', { id: newId(), ...entry, createdAt: now, updatedAt: now });
+  return { added: true };
+}
 
 const state = { showBought: false, search: '' };
 
@@ -71,6 +109,33 @@ export async function renderWants(params, ctx) {
   search.addEventListener('input', () => { state.search = search.value.trim(); draw(); });
   showBought.addEventListener('change', () => { state.showBought = showBought.checked; draw(); });
   draw();
+
+  // Check every active want on eBay and log the cheapest listing for each.
+  const worker = await getWorker();
+  const wrap = root.querySelector('[data-field="checkAllWrap"]');
+  wrap.hidden = !worker.url || !active.length;
+  const statusEl = root.querySelector('[data-field="checkAllStatus"]');
+  root.querySelector('[data-action="check-all-ebay"]').addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    let done = 0;
+    let found = 0;
+    let under = 0;
+    let stopped = null;
+    for (const w of active) {
+      statusEl.textContent = `Checking ${done + 1} of ${active.length}…`;
+      const r = await searchEbayForWant(w, 10);
+      if (r.status !== 'ok') { stopped = r; break; }
+      if (r.cheapest) {
+        await logEbayListing(w, r.cheapest, { auto: true });
+        found += 1;
+        if (w.targetPrice != null && r.cheapest.total <= w.targetPrice) under += 1;
+      }
+      done += 1;
+    }
+    if (stopped) toast(stopped.message || 'eBay check stopped.');
+    else toast(`Checked ${plural(done, 'want')}: ${found} on eBay${under ? `, ${under} at or under target` : ''}.`);
+    ctx.rerender();
+  });
 }
 
 // ---------- form ----------
@@ -197,6 +262,43 @@ export async function renderWantDetail({ id }, ctx) {
       ? `None of the ${plural(logs.length, 'logged price')} meet ${conditionLabel(want.wantedCondition)} or better.`
       : 'No prices logged yet. Use the links below, then log what you find.';
   }
+
+  // eBay right now (needs the eBay helper)
+  const ebayWorker = await getWorker();
+  const ebaySection = root.querySelector('[data-field="ebaySection"]');
+  const ebayResults = root.querySelector('[data-field="ebayResults"]');
+  if (!ebayWorker.url) {
+    root.querySelector('[data-field="ebayHint"]').replaceChildren('Set up the eBay helper in ', el('a', { href: '#/settings', textContent: 'Settings' }), ' to see live eBay UK prices here.');
+    root.querySelector('[data-action="check-ebay"]').hidden = true;
+  }
+  root.querySelector('[data-action="check-ebay"]').addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    ebayResults.replaceChildren(el('li', { className: 'hint', textContent: 'Checking eBay…' }));
+    const r = await searchEbayForWant(want, 10);
+    e.target.disabled = false;
+    if (r.status !== 'ok') { ebayResults.replaceChildren(el('li', { className: 'error', textContent: r.message || 'eBay check failed.' })); return; }
+    const rows = r.items.filter((i) => i.pricePence != null && i.currency === 'GBP').slice(0, 6);
+    if (!rows.length) { ebayResults.replaceChildren(el('li', { className: 'hint', textContent: `Nothing on eBay UK in ${conditionLabel(want.wantedCondition)} or better right now.` })); return; }
+    ebayResults.replaceChildren(
+      ...(r.byTitle ? [el('li', { className: 'hint small', textContent: 'Searched by title (no barcode on this want), so check each listing is the edition you want.' })] : []),
+      ...rows.map((i) => {
+        const total = i.pricePence + (i.postagePence ?? 0);
+        const logBtn = el('button', { type: 'button', className: 'small', textContent: 'Log price', ariaLabel: `Log ${formatPence(total)} from eBay` });
+        logBtn.addEventListener('click', async () => {
+          await logEbayListing(want, i);
+          toast(`Logged ${formatPence(total)} from eBay.`);
+          ctx.rerender();
+        });
+        const isBest = r.cheapest && i.url === r.cheapest.url && total === r.cheapest.total;
+        return el('li', { className: `history-row${isBest ? ' best' : ''}` },
+          el('span', { className: 'main' },
+            el('strong', { textContent: `${formatPence(total)} · ${conditionLabel(conditionFromEbay(i.conditionId))}` }),
+            el('span', { className: 'meta', textContent: [i.postagePence ? `incl. ${formatPence(i.postagePence)} postage` : i.postagePence === 0 ? 'free postage' : 'postage not shown', i.title].filter(Boolean).join(' · ') }),
+            i.url ? el('a', { className: 'meta', href: i.url, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open on eBay' }) : null),
+          logBtn);
+      }));
+  });
+  ebaySection.hidden = false;
 
   // Retailer links
   const linkList = root.querySelector('[data-field="links"]');

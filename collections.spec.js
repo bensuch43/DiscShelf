@@ -56,7 +56,7 @@ test('create a checklist, paste titles, tick off owned films, want missing ones'
   await expect(page.getByLabel('Year')).toHaveValue('1940');
   await expect(page.getByRole('checkbox', { name: 'Disney Classics' })).toBeChecked();
   await page.getByLabel('Format').selectOption('Blu-ray');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveURL(/#\/collections\/.+/);
   await expect(page.locator('[data-field="progress"]')).toHaveText('1 of 6 owned · 5 missing');
   await expect(page.locator('.tile.owned')).toHaveText(/Pinocchio \(1940\)Blu-ray/);
@@ -69,7 +69,7 @@ test('create a checklist, paste titles, tick off owned films, want missing ones'
   await page.getByLabel('Title').fill('pinocchio');
   await page.getByLabel('Year').fill('1940');
   await page.getByLabel('Format').selectOption('4K UHD');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.goBack();
   await page.goto('./#/collections');
   await page.locator('.collection-row', { hasText: 'Disney Classics' }).click();
@@ -108,12 +108,12 @@ test('a disc can be in several collections; Discs tab filters by collection; unt
   await expect(page.getByRole('checkbox', { name: 'Disney Classics' })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: '1940s' })).not.toBeChecked();
   await page.getByRole('checkbox', { name: '1940s' }).check();
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveURL(/#\/collection$/);
 
   await page.goto('./#/add');
   await page.getByLabel('Title').fill('Heat');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveURL(/#\/collection$/);
 
   const filter = page.getByLabel('Filter by collection');
@@ -136,7 +136,7 @@ test('a disc can be in several collections; Discs tab filters by collection; unt
   await page.getByLabel('Year').fill('');
   await page.getByLabel('Title').fill('Dumbo (live action)');
   await expect(page.getByRole('checkbox', { name: 'Disney Classics' })).not.toBeChecked();
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveURL(/#\/collection$/);
   await page.goto('./#/collections');
   await expect(page.locator('.collection-row', { hasText: 'Disney Classics' })).toContainText('of 5 owned');
@@ -145,7 +145,7 @@ test('a disc can be in several collections; Discs tab filters by collection; unt
   await page.goto('./#/collection');
   await page.locator('.item-row', { hasText: 'Fantasia (1940)' }).click();
   await page.getByRole('checkbox', { name: '1940s' }).uncheck();
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveURL(/#\/collection$/);
   await page.goto('./#/collections');
   await expect(page.locator('.collection-row', { hasText: '1940s' })).toContainText('Empty');
@@ -206,7 +206,7 @@ test('share checklist, rename, delete collection keeps discs; backup includes co
   await pasteTitles(page, 'Pinocchio (1940)\nDumbo (1941)');
   await listView(page);
   await page.locator('.entry-row', { hasText: 'Pinocchio' }).getByRole('button', { name: 'I own it' }).click();
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveURL(/#\/collections\/.+/);
 
   await page.getByRole('button', { name: 'Share checklist' }).click();
@@ -217,7 +217,7 @@ test('share checklist, rename, delete collection keeps discs; backup includes co
 
   await page.getByRole('button', { name: 'Rename' }).click();
   await page.locator('#edit-collection').getByLabel('Name').fill('Disney Animated Classics');
-  await page.locator('#edit-collection').getByRole('button', { name: 'Save' }).click();
+  await page.locator('#edit-collection').getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Disney Animated Classics' })).toBeVisible();
 
   await page.goto('./#/settings');
@@ -318,7 +318,7 @@ test('without a TMDB key, pasted titles wait with a clear message', async ({ pag
 test('delete with undo: discs, collections', async ({ page }) => {
   await page.goto('./#/add');
   await page.getByLabel('Title').fill('Heat');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.locator('.item-row', { hasText: 'Heat' }).click();
   await page.getByRole('button', { name: 'Delete' }).click();
   await expect(page.locator('#toast')).toContainText('Deleted "Heat".');

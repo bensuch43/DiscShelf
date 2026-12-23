@@ -6,6 +6,17 @@ import { clone, el } from './ui.js';
 
 // Newest first. Shown once after updating, for releases newer than the last one you opened.
 export const WHATS_NEW = [
+  { version: '0.8.0', items: [
+    'Quick add: type a title, tap the match, and it\'s saved. Format and condition are remembered between discs.',
+    'Paste a list: add hundreds of discs at once, with duplicates flagged, then matched to TMDB in the background.',
+    'Select on the Discs tab: edit or delete many discs at once, with Undo.',
+    'Save and add another on the disc form, with less-used fields tucked under More details.',
+    'CSV import understands column names from other catalogue apps and spreadsheets.',
+  ] },
+  { version: '0.7.0', items: [
+    'Scanning can now identify the disc: with your free eBay helper set up, the barcode is looked up on eBay UK and matched on TMDB, so no typing.',
+    'Wants: "Check eBay" shows live eBay UK prices in your condition or better, and "Check all on eBay" logs the cheapest for every want.',
+  ] },
   { version: '0.6.1', items: [
     'Shop links tidied: barcode search only where it works (eBay, Amazon, CeX); title search everywhere else. Zavvi removed.',
   ] },

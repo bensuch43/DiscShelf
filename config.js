@@ -6,7 +6,7 @@
 // =====================================================================
 export const CONFIG = Object.freeze({
   appName: 'DiscShelf',
-  version: '0.6.1',
+  version: '0.8.0',
 
   // IndexedDB. Bump dbVersion only with a migration in db.js.
   dbName: 'discshelf',

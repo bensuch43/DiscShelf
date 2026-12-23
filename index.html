@@ -5,7 +5,7 @@
   <!-- Strict CSP. GitHub Pages can't set headers, so it's a meta tag
        (frame-ancestors is ignored in meta; see README). External hosts are
        listed here and in js/config.js, nowhere else. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://image.tmdb.org; connect-src 'self' https://api.themoviedb.org; media-src 'self' blob: mediastream:; manifest-src 'self'; worker-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://image.tmdb.org; connect-src 'self' https://api.themoviedb.org https://*.workers.dev; media-src 'self' blob: mediastream:; manifest-src 'self'; worker-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#16181d">
@@ -55,6 +55,13 @@
 
   <template id="tpl-collection">
     <div data-slot="intro"></div>
+    <section class="card match-banner" id="match-banner" hidden>
+      <p data-field="matchText"></p>
+      <div class="actions">
+        <button type="button" class="small primary" data-action="match-items">Match now</button>
+        <button type="button" class="small" data-action="show-attention">Show discs to check</button>
+      </div>
+    </section>
     <section class="stats" aria-label="Collection totals">
       <div class="stat"><span class="k">Discs</span><strong class="v" data-total="count">0</strong></div>
       <div class="stat"><span class="k">Paid</span><strong class="v" data-total="paid">£0.00</strong></div>
@@ -78,14 +85,26 @@
           <button type="button" data-view="grid" aria-label="Poster view"><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg></button>
         </div>
       </div>
-      <select id="filter-collection" aria-label="Filter by collection" hidden>
-        <option value="">All discs</option>
-        <option value="__none">Not in any collection</option>
-      </select>
+      <div class="toolbar">
+        <select id="filter-collection" aria-label="Filter by collection">
+          <option value="">All discs</option>
+          <option value="__attention">Need a TMDB check</option>
+          <option value="__none">Not in any collection</option>
+        </select>
+        <button type="button" class="small" data-action="select">Select</button>
+      </div>
     </div>
+    <p class="hint small" data-field="shownCount"></p>
     <ul class="list" id="item-list" aria-label="Items"></ul>
     <ul class="grid" id="item-grid" aria-label="Items" hidden></ul>
-    <p class="empty" id="empty" hidden>Nothing here yet. Tap <a href="#/add">Add</a> to log your first disc.</p>
+    <p class="empty" id="empty" hidden>Nothing here yet. Tap <a href="#/add">Add</a> to log your first disc, or <a href="#/add/list">paste a list</a> to add lots at once.</p>
+    <div class="select-bar" data-field="selectBar" role="toolbar" aria-label="Selected discs" hidden>
+      <strong data-field="selCount">0 selected</strong>
+      <button type="button" class="small" data-action="select-all">Select all</button>
+      <button type="button" class="small primary" data-action="bulk-edit">Edit</button>
+      <button type="button" class="small danger" data-action="bulk-delete">Delete</button>
+      <button type="button" class="small quiet" data-action="select-done">Done</button>
+    </div>
   </template>
 
   <template id="tpl-item-row">
@@ -98,23 +117,30 @@
     </a></li>
   </template>
 
+  <template id="tpl-add-modes">
+    <nav class="seg add-modes" aria-label="Ways to add">
+      <a href="#/add" data-mode="one">One disc</a>
+      <a href="#/add/quick" data-mode="quick">Quick add</a>
+      <a href="#/add/list" data-mode="list">Paste a list</a>
+    </nav>
+  </template>
+
   <template id="tpl-item-form">
+    <div data-slot="modes"></div>
     <form id="item-form" class="card form" novalidate>
       <h2 data-heading>Add a disc</h2>
       <div class="fill-bar">
         <button type="button" class="primary" data-action="scan">Scan barcode</button>
         <button type="button" data-action="search-title">Search title</button>
       </div>
-      <p class="hint small">Scan the barcode, then type the title and tap Search title. Everything can also be filled by hand.</p>
+      <p class="hint small">Scan the barcode: with the eBay helper set up, the title and edition fill themselves. Or type a title and tap Search title. Everything can also be filled by hand.</p>
       <div class="lookup-panel" data-panel="lookup" aria-live="polite" hidden></div>
       <div class="poster-slot" data-slot="poster" hidden></div>
       <label>Title <span class="req">*</span><input name="title" required autocomplete="off"></label>
       <div class="row">
         <label>Year<input name="year" inputmode="numeric" maxlength="4" autocomplete="off"></label>
-        <label>Discs<input name="discCount" inputmode="numeric" maxlength="3" autocomplete="off"></label>
+        <label>Price paid (£)<input name="pricePaid" inputmode="decimal" autocomplete="off"></label>
       </div>
-      <label>Barcode (EAN/UPC)<input name="ean" inputmode="numeric" autocomplete="off"></label>
-      <p class="field-note" data-note="ean" hidden></p>
       <div class="row">
         <label>Format<select name="format"></select></label>
         <label>Packaging<select name="packaging"></select></label>
@@ -123,19 +149,24 @@
         <label>Region<select name="region"></select></label>
         <label>Condition<select name="condition"></select></label>
       </div>
-      <label>Distributor<input name="distributor" list="distributors" autocomplete="off"></label>
-      <datalist id="distributors"></datalist>
-      <label>Edition<input name="edition" placeholder="e.g. HMV exclusive, Limited 4K steelbook" autocomplete="off"></label>
-      <div class="row">
-        <label>Price paid (£)<input name="pricePaid" inputmode="decimal" autocomplete="off"></label>
-        <label>Estimated value (£)<input name="estimatedValue" inputmode="decimal" autocomplete="off"></label>
-      </div>
+      <label>Barcode (EAN/UPC)<input name="ean" inputmode="numeric" autocomplete="off"></label>
+      <p class="field-note" data-note="ean" hidden></p>
+      <details class="more" data-field="more">
+        <summary>More details <span class="hint small">edition, distributor, discs, value, where and when bought, notes</span></summary>
+        <label>Edition<input name="edition" placeholder="e.g. HMV exclusive, Limited 4K steelbook" autocomplete="off"></label>
+        <label>Distributor<input name="distributor" list="distributors" autocomplete="off"></label>
+        <datalist id="distributors"></datalist>
+        <div class="row">
+          <label>Discs<input name="discCount" inputmode="numeric" maxlength="3" autocomplete="off"></label>
+          <label>Estimated value (£)<input name="estimatedValue" inputmode="decimal" autocomplete="off"></label>
+        </div>
+        <div class="row">
+          <label>Bought from<input name="purchasedFrom" autocomplete="off"></label>
+          <label>Date bought<input name="purchasedOn" type="date"></label>
+        </div>
+        <label>Notes<textarea name="notes" rows="3"></textarea></label>
+      </details>
       <p class="hint small" data-note="value" hidden></p>
-      <div class="row">
-        <label>Bought from<input name="purchasedFrom" autocomplete="off"></label>
-        <label>Date bought<input name="purchasedOn" type="date"></label>
-      </div>
-      <label>Notes<textarea name="notes" rows="3"></textarea></label>
       <fieldset class="collections-field" data-field="collections">
         <legend>Collections</legend>
         <p class="hint small" data-note="no-collections">Create collections (e.g. Disney Classics) in the Collections tab, then tick them here.</p>
@@ -143,10 +174,87 @@
       <p class="error" data-error hidden></p>
       <div class="actions">
         <button type="submit" class="primary">Save</button>
+        <button type="button" data-action="save-another" hidden>Save and add another</button>
         <a href="#/collection" class="button" data-action="cancel">Cancel</a>
         <button type="button" class="danger" data-action="delete" hidden>Delete</button>
       </div>
     </form>
+  </template>
+
+  <template id="tpl-quick-add">
+    <div data-slot="modes"></div>
+    <section class="card">
+      <h2>Quick add</h2>
+      <p class="hint small">Type a title and tap the right film: it's saved straight away with these settings. Press Return to add the top match.</p>
+      <div class="row">
+        <label class="form-label">Format<select data-field="format"></select></label>
+        <label class="form-label">Packaging<select data-field="packaging"></select></label>
+      </div>
+      <div class="row">
+        <label class="form-label">Condition<select data-field="condition"></select></label>
+        <label class="form-label">Bought from<input data-field="purchasedFrom" autocomplete="off"></label>
+      </div>
+      <form id="quick-form" class="inline-form" novalidate>
+        <input name="q" aria-label="Title to add" placeholder="Start typing a title…" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+        <button type="submit" class="primary">Add</button>
+      </form>
+      <p class="hint small" data-field="quickStatus" aria-live="polite"></p>
+      <ul class="pick-list" data-field="suggestions"></ul>
+    </section>
+    <section class="card" data-field="recentCard" hidden>
+      <h3>Added just now <span class="hint" data-field="count"></span></h3>
+      <ul class="history" data-field="recent"></ul>
+    </section>
+  </template>
+
+  <template id="tpl-add-list">
+    <div data-slot="modes"></div>
+    <section class="card">
+      <h2>Paste a list</h2>
+      <p class="hint small">One disc per line, from a note, a spreadsheet column or a message. Words like 4K, Blu-ray, DVD or Steelbook in a line set that disc's format; years in brackets help matching, e.g. <em>Pinocchio (1940) [DVD]</em>. Everything else uses these settings:</p>
+      <div class="row">
+        <label class="form-label">Format<select data-field="format"></select></label>
+        <label class="form-label">Packaging<select data-field="packaging"></select></label>
+      </div>
+      <div class="row">
+        <label class="form-label">Condition<select data-field="condition"></select></label>
+        <label class="form-label">Bought from<input data-field="purchasedFrom" autocomplete="off"></label>
+      </div>
+      <label class="form-label">Also add to a collection<select data-field="collection"><option value="">No</option></select></label>
+      <label class="form-label">Your list<textarea data-field="lines" rows="10" placeholder="Heat (1995)&#10;Alien 4K Steelbook&#10;Pinocchio (1940) [DVD]"></textarea></label>
+      <button type="button" data-action="check-list">Check list</button>
+      <p class="error" data-error hidden></p>
+    </section>
+    <section class="card" data-field="previewCard" hidden>
+      <h3 data-field="previewTitle"></h3>
+      <label class="inline"><input type="checkbox" data-field="skipOwned" checked> Skip discs I already own in the same format</label>
+      <ul class="history" data-field="previewList"></ul>
+      <p class="hint small" data-field="previewMore" hidden></p>
+      <div class="actions"><button type="button" class="primary" data-action="add-all">Add discs</button></div>
+    </section>
+  </template>
+
+  <template id="tpl-bulk-edit">
+    <dialog class="sheet" aria-labelledby="bulk-title">
+      <form class="sheet-body form" method="dialog" novalidate>
+        <h2 id="bulk-title">Edit <span data-field="count"></span></h2>
+        <p class="hint small">Only the fields you change are applied; the rest stay as they are on each disc.</p>
+        <div class="row">
+          <label>Format<select name="format"></select></label>
+          <label>Packaging<select name="packaging"></select></label>
+        </div>
+        <div class="row">
+          <label>Region<select name="region"></select></label>
+          <label>Condition<select name="condition"></select></label>
+        </div>
+        <label>Bought from<input name="purchasedFrom" autocomplete="off" placeholder="Leave as is"></label>
+        <label>Add to collection<select name="collection"><option value="">No</option></select></label>
+        <div class="actions">
+          <button type="button" class="primary" data-action="apply-bulk">Apply</button>
+          <button type="button" data-action="close-sheet">Cancel</button>
+        </div>
+      </form>
+    </dialog>
   </template>
 
   <template id="tpl-collections">
@@ -256,6 +364,10 @@
       </div>
       <a href="#/wants/new" class="button primary">Add a want</a>
     </section>
+    <div class="actions" data-field="checkAllWrap" hidden>
+      <button type="button" data-action="check-all-ebay">Check all on eBay</button>
+      <span class="hint small" data-field="checkAllStatus"></span>
+    </div>
     <div class="filters">
       <input type="search" id="want-search" placeholder="Search wants" aria-label="Search wants" autocomplete="off">
       <label class="inline"><input type="checkbox" id="show-bought"> Show bought</label>
@@ -309,6 +421,12 @@
       <h3>Cheapest in your condition or better</h3>
       <div data-field="cheapest" class="cheapest"></div>
     </section>
+    <section class="card" data-field="ebaySection">
+      <h3>eBay right now</h3>
+      <p class="hint small" data-field="ebayHint">Live Buy It Now listings on eBay UK in your wanted condition or better, lowest price first.</p>
+      <button type="button" data-action="check-ebay">Check eBay</button>
+      <ul class="history" data-field="ebayResults"></ul>
+    </section>
     <section class="card">
       <h3>Where to look</h3>
       <p class="hint small">Opens each shop's own search. Barcode is exact where the shop supports it; title finds more.</p>
@@ -356,6 +474,22 @@
         <button type="button" data-action="test-connections">Test connections</button>
       </div>
       <ul class="results" data-field="connectionResults"></ul>
+    </section>
+
+    <section class="card">
+      <h2>eBay helper (optional)</h2>
+      <p class="hint small">Your own free Cloudflare Worker that searches eBay UK, so scanning a barcode fills in the title and wants can check eBay prices. Set-up steps: <code>CLOUDFLARE-SETUP.md</code>.</p>
+      <label>Worker address
+        <input type="url" data-field="workerUrl" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://discshelf-ebay.yourname.workers.dev">
+      </label>
+      <label>App token (if you set APP_TOKEN)
+        <input type="password" data-field="workerToken" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="actions">
+        <button type="button" data-action="save-worker">Save eBay helper</button>
+      </div>
+      <p class="error" data-error="worker" hidden></p>
+      <p class="hint small">Saved only on this device, never in backups. Test it with Test connections above.</p>
     </section>
 
     <section class="card">

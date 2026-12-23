@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.8.0 — 2026-12-18
+
+### Added
+
+- **Add tab modes:** One disc, Quick add and Paste a list, switched at the top.
+- **Quick add:** type a title, tap the TMDB suggestion and the disc is saved at once with your chosen format, packaging, condition and shop. Those settings are remembered. Return adds the exact-title match, falling back to the title as typed. A running list of what you've added, each with Undo. Suggestions show which formats you already own.
+- **Paste a list:** one disc per line. Words like 4K, Blu-ray, DVD, Steelbook or Boxset in a line set that disc's format and packaging; a year in brackets helps matching. The preview flags discs you already own in the same format (skipped by default). Everything is saved in one go, can be added to a collection, and is matched to TMDB in the background. One Undo removes the lot.
+- **Background TMDB matching for discs**, in batches of 20, saved as it goes and resumable. The Discs tab shows live progress and a summary; *Need a TMDB check* filters to discs that need you, and opening one shows the candidates to pick from.
+- **Select on the Discs tab:** edit format, packaging, region, condition or shop, or add to a collection, for many discs at once; or delete them. Both have Undo.
+- **Save and add another** on the disc form, keeping format, packaging, region, condition, shop and date.
+- CSV import understands column names from other catalogue apps and spreadsheets, UK dates, and "Title (DVD)" titles, then matches imports on TMDB in the background.
+- 6 unit tests and 8 end-to-end tests, including a 3,000-disc test.
+
+### Changed
+
+- The disc form puts edition, distributor, discs, estimated value, where and when bought, and notes under **More details**. It opens by itself when editing a disc that has any of those filled in.
+- New discs start with the format and condition you last used, rather than always DVD.
+- The Discs tab draws 120 rows at a time as you scroll, and search waits briefly when you have more than 500 discs.
+- Database writes for bulk actions use one transaction instead of one per disc.
+- Scanning and eBay are unchanged.
+
+### Decisions to check
+
+- **"Already owned" means same title and same format.** A Blu-ray of a film you own on DVD is not flagged, because upgrades are normal. Owning two copies in the same format is allowed (untick *Skip*).
+- **Ambiguous matches are never guessed.** If TMDB has two films with the same title (remakes) and your line has no year, the disc waits for you to pick. Adding years in brackets to a pasted list avoids most of this.
+- **Bulk edit changes region with format.** Changing format without choosing a region moves each disc to the new format's default region (e.g. 4K becomes unregioned), so you don't end up with a 4K disc marked "DVD 2".
+- **Background matching uses roughly one TMDB request per disc.** 3,000 discs is about 3,000 requests, 4 at a time. **TMDB's current rate limits are not verified.** If TMDB starts refusing, matching stops and *Match now* carries on from where it stopped.
+
+## 0.7.0 — 2026-11-25
+
+### Added
+
+- **The eBay helper** (`cloudflare-worker.js`, set-up guide in `CLOUDFLARE-SETUP.md`). It's your own free Cloudflare Worker that holds your eBay keys and searches eBay UK for DiscShelf.
+  - It only answers your site and, optionally, only requests carrying your app token.
+  - It caches repeat searches for 30 minutes, and drops seller and buyer details.
+- **Scanning now identifies the disc.** The barcode goes to eBay UK, and the app reads the title, format and packaging the listings agree on (stripping seller noise like "NEW & SEALED", "Region B" and "Free P&P").
+  - It then searches TMDB. If exactly one result clearly fits, it's filled in automatically, with the alternatives shown in case it's wrong.
+  - Each barcode is remembered on the device for 30 days.
+- **Check eBay** on a want: live Buy It Now listings on eBay UK in your wanted condition or better, in eBay's own lowest-price-first order, with postage and a **Log price** button on each. Wants without a barcode search by title, with a warning to check the edition.
+- **Check all on eBay** on the want list logs the cheapest listing for each want. If the same listing comes back at the same price, the existing entry's date is refreshed instead of adding a duplicate.
+- **Settings → eBay helper:** the Worker address and an optional app token, stored only on the device and never in backups (replace-restore keeps them). Test connections now checks the Worker too.
+- 12 more unit tests (the Worker, listing-title reading, condition mapping) and 6 more end-to-end tests.
+
+### Changed
+
+- The security policy now also allows `https://*.workers.dev` (your Worker).
+- The format/packaging guesser removed in v0.5.0 is restored (from v0.4.0) to read eBay listing titles.
+
+### Decisions to check
+
+- **Condition mapping errs low.** eBay's plain "Used" (3000) counts as Good, and unknown conditions count as Acceptable, so a listing never claims to be better than it is.
+- **The app never re-sorts eBay results.** eBay's partner rules don't allow re-sorting, so the app asks eBay for lowest price first and only highlights the lowest total including postage.
+- **Check all logs automatically.** These are entries you didn't add by hand; they're labelled "eBay check" in the price history and can be deleted (with Undo) like any other.
+
 ## 0.6.1 — 2026-11-25
 
 ### Changed

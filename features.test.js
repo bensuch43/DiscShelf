@@ -116,7 +116,7 @@ test('text lists group and summarise', () => {
 
 test('service worker precaches every app file in the folder', () => {
   const sw = readFileSync(new URL('./sw.js', import.meta.url), 'utf8');
-  const dev = /\.(test|spec)\.js$|^(e2e-helpers|playwright\.config|sw)\.js$/;
+  const dev = /\.(test|spec)\.js$|^(e2e-helpers|playwright\.config|sw|cloudflare-worker)\.js$/;
   const appFiles = readdirSync(new URL('./', import.meta.url))
     .filter((f) => /\.(js|css|png|webmanifest)$/.test(f) && !dev.test(f));
   assert.ok(appFiles.length > 25);
@@ -138,7 +138,7 @@ test('every retailer URL has a {q} placeholder and is https; barcode flags as te
 test('CSP allows exactly the configured external hosts', () => {
   const html = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   const csp = html.match(/Content-Security-Policy" content="([^"]+)"/)[1];
-  assert.match(csp, /connect-src 'self' https:\/\/api\.themoviedb\.org;/);
+  assert.match(csp, /connect-src 'self' https:\/\/api\.themoviedb\.org https:\/\/\*\.workers\.dev;/);
   assert.match(csp, /img-src 'self' data: blob: https:\/\/image\.tmdb\.org;/);
   assert.ok(CONFIG.tmdb.apiBase.startsWith('https://api.themoviedb.org/'));
   assert.ok(!csp.includes('upcitemdb'), 'UPCitemdb was removed in 0.5.0');

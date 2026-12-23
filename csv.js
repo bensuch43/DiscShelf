@@ -6,6 +6,7 @@ import { penceToInput, parsePounds } from './money.js';
 import { normaliseBarcode } from './ean.js';
 import { conditionLabel, cheapest, logTotal } from './prices.js';
 import { itemValue } from './value.js';
+import { HEADER_TO_FIELD, normaliseFormat, normalisePackaging, parseUkDate, parseDiscLine } from './bulk.js';
 
 function cell(value) {
   if (value === null || value === undefined) return '';
@@ -89,16 +90,21 @@ export function wantsCsv(wants, logs) {
 }
 
 /**
- * Turn CSV text (in DiscShelf's own export format; extra columns ignored)
- * into item records. Returns { items, skipped, unknownHeaders }.
+ * Turn CSV text into item records. Accepts DiscShelf's own export and the
+ * column names other catalogue apps and spreadsheets use (see CSV_ALIASES in
+ * bulk.js); unknown columns are ignored. Formats like "Blu-ray Disc", "BD" or
+ * "4K Ultra HD" are normalised; UK dates (dd/mm/yyyy) are accepted.
+ * Returns { items, skipped, unknownHeaders }.
  */
 export function itemsFromCsv(text, { newId, now = new Date().toISOString() }) {
   const rows = parseCsv(text);
   if (!rows.length) return { items: [], skipped: 0, unknownHeaders: [] };
   const header = rows[0].map((h) => h.trim().toLowerCase());
   const byHeader = new Map(COLLECTION_COLUMNS.filter((c) => c.field).map((c) => [c.header.toLowerCase(), c.field]));
-  byHeader.set('ean', 'ean'); byHeader.set('upc', 'ean'); byHeader.set('price paid', 'pricePaid');
-  const fields = header.map((h) => byHeader.get(h) || null);
+  for (const [name, field] of HEADER_TO_FIELD) if (!byHeader.has(name)) byHeader.set(name, field);
+  const seen = new Set();
+  // First column wins when two map to the same field (e.g. "Price" and "Price paid").
+  const fields = header.map((h) => { const f = byHeader.get(h) || null; if (!f || seen.has(f)) return null; seen.add(f); return f; });
   const unknownHeaders = rows[0].filter((h, i) => !fields[i] && h.trim() && h.trim().toLowerCase() !== 'value (gbp)');
   const condByText = new Map(CONFIG.conditions.flatMap((c) => [[c.id, c.id], [c.label.toLowerCase(), c.id]]));
   const items = [];
@@ -108,14 +114,20 @@ export function itemsFromCsv(text, { newId, now = new Date().toISOString() }) {
     fields.forEach((f, i) => { if (f) raw[f] = (r[i] ?? '').trim().replace(/^'(?=[=+\-@])/, ''); });
     if (!raw.title) { skipped += 1; continue; }
     const money = (v) => { const p = parsePounds(v); return Number.isNaN(p) ? null : p; };
+    // "Heat (DVD)" / "Alien (1979)" -> clean title; edition words and year still inform the record.
+    const parsed = parseDiscLine(raw.title) || { title: raw.title };
+    if (!raw.format && parsed.fromLine?.format) raw.format = parsed.format;
+    if (!raw.packaging && parsed.fromLine?.packaging) raw.packaging = parsed.packaging;
+    if (!raw.year && parsed.year) raw.year = String(parsed.year);
+    raw.title = parsed.title;
     const int = (v) => (/^\d+$/.test(v || '') ? Number(v) : null);
     items.push({
       id: newId(),
       title: raw.title,
-      year: int(raw.year),
+      year: int(raw.year) ?? (Number((raw.year || '').match(/\b(18|19|20)\d{2}\b/)?.[0]) || null),
       ean: normaliseBarcode(raw.ean) || null,
-      format: CONFIG.formats.includes(raw.format) ? raw.format : (raw.format || CONFIG.formats[0]),
-      packaging: raw.packaging || 'Standard',
+      format: CONFIG.formats.includes(raw.format) ? raw.format : (normaliseFormat(raw.format) || normaliseFormat(raw.title) || CONFIG.formats[0]),
+      packaging: normalisePackaging(raw.packaging) || 'Standard',
       region: raw.region || 'Unknown',
       condition: condByText.get((raw.condition || '').toLowerCase()) || null,
       distributor: raw.distributor || null,
@@ -124,7 +136,7 @@ export function itemsFromCsv(text, { newId, now = new Date().toISOString() }) {
       pricePaid: money(raw.pricePaid),
       estimatedValue: money(raw.estimatedValue),
       purchasedFrom: raw.purchasedFrom || null,
-      purchasedOn: /^\d{4}-\d{2}-\d{2}$/.test(raw.purchasedOn || '') ? raw.purchasedOn : null,
+      purchasedOn: parseUkDate(raw.purchasedOn),
       notes: raw.notes || null,
       tmdbId: int(raw.tmdbId),
       createdAt: now,

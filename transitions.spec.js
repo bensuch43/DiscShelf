@@ -21,7 +21,7 @@ test('screen transitions never leave the screen locked or show errors', async ({
   }
   await page.getByLabel('Title').fill('Typed after a transition');
   await page.waitForTimeout(300);
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.item-row')).toHaveText(/Typed after a transition/);
   expect(errors).toEqual([]);
 });

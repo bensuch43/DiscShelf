@@ -44,7 +44,7 @@ test('scan a barcode with the camera, then search the title on TMDB and save', a
   await expect(page.locator('[data-slot="poster"] img')).toHaveAttribute('src', 'https://image.tmdb.org/t/p/w185/mos.jpg');
   await page.getByLabel('Format').selectOption('Blu-ray');
   await page.getByLabel('Packaging').selectOption('Steelbook');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const row = page.locator('.item-row', { hasText: 'Man of Steel (2013)' });
   await expect(row).toContainText('Blu-ray · Steelbook · Blu-ray B');
   await expect(row.locator('img.poster')).toHaveAttribute('src', 'https://image.tmdb.org/t/p/w92/mos.jpg');
@@ -58,7 +58,7 @@ test('scanning a barcode you already have says so and copies the details', async
   await page.getByLabel('Barcode (EAN/UPC)').fill(MOS);
   await page.getByLabel('Format').selectOption('Blu-ray');
   await page.getByLabel('Packaging').selectOption('Steelbook');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Man of Steel (2013)' })).toBeVisible();
 
   await page.goto('./#/add');
@@ -107,7 +107,7 @@ async function addWant(page, { title, ean, format = 'Blu-ray', condition = 'Very
   await page.getByLabel('Format').selectOption(format);
   await page.getByLabel('Wanted condition (or better)').selectOption({ label: condition });
   if (target) await page.getByLabel('Target price (£)').fill(target);
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('heading', { name: new RegExp(title) })).toBeVisible();
 }
 
@@ -185,7 +185,7 @@ test('want list: links, price log, cheapest for condition or better, mark as bou
 
 test('want validation and delete removes its prices', async ({ page }) => {
   await page.goto('./#/wants/new');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('[data-error]')).toContainText('Enter a title.');
   await addWant(page, { title: 'Alien', target: '5' });
   await page.getByLabel('Price (£)').fill('abc');
@@ -209,7 +209,7 @@ test('exports: collection CSV, want list CSV and text list', async ({ page, cont
   await page.goto('./#/add');
   await page.getByLabel('Title').fill('Casablanca');
   await page.getByLabel('Price paid (£)').fill('8');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveURL(/#\/collection$/);
   await addWant(page, { title: 'Heat', target: '15' });
 
@@ -258,7 +258,7 @@ test('CSV import adds items and skips owned barcodes', async ({ page }, testInfo
   await page.goto('./#/add');
   await page.getByLabel('Title').fill('Already owned');
   await page.getByLabel('Barcode (EAN/UPC)').fill('5050629604047');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveURL(/#\/collection$/);
 
   const file = testInfo.outputPath('import.csv');
@@ -293,7 +293,7 @@ test('settings: test connections, key never in backups, replace-restore keeps th
 
   await page.goto('./#/add');
   await page.getByLabel('Title').fill('Keep me');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page).toHaveURL(/#\/collection$/);
   await page.goto('./#/settings');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download backup' }).click()]);
@@ -321,7 +321,7 @@ test('posters still show offline after being seen once', async ({ page, context 
   await page.getByLabel('Title').fill('Man of Steel');
   await page.getByRole('button', { name: 'Search title' }).click();
   await page.locator('[data-panel="lookup"]').getByRole('button', { name: /Man of Steel \(2013\)/ }).click();
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const img = page.locator('.item-row img.poster');
   await expect(img).toHaveJSProperty('complete', true);
   await expect.poll(() => img.evaluate((i) => i.naturalWidth)).toBe(1);

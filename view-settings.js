@@ -2,7 +2,9 @@ import { CONFIG } from './config.js';
 import * as db from './db.js';
 import { buildBackup, backupFileName, validateBackup } from './backup.js';
 import { getTmdbKey, setTmdbKey, testConnections } from './lookup.js';
+import { getWorker, setWorker, testWorker, validWorkerUrl } from './ebay.js';
 import { collectionCsv, wantsCsv, itemsFromCsv } from './csv.js';
+import { runItemMatching } from './bulk.js';
 import { collectionText, wantsText, snapshotFrom, encodeSnapshot, shareUrl } from './share.js';
 import {
   clone, view, setActiveTab, toast, nowIso, newId, hideBanner, el, downloadFile, shareOrCopy, fileStamp,
@@ -14,6 +16,7 @@ const keepDeviceMeta = (key) => key.startsWith(CONFIG.secretMetaPrefix) || key.s
 export async function renderSettings(params, ctx) {
   const lastBackup = await db.getMeta('lastBackupAt');
   const tmdbKey = (await getTmdbKey()) || '';
+  const worker = await getWorker();
   const canReport = !!navigator.storage?.persisted;
   const persisted = canReport ? await navigator.storage.persisted() : false;
   const est = canReport && navigator.storage.estimate ? await navigator.storage.estimate() : null;
@@ -36,9 +39,25 @@ export async function renderSettings(params, ctx) {
     e.target.disabled = true;
     out.replaceChildren(el('li', { className: 'hint', textContent: 'Testing…' }));
     if (keyInput.value.trim() !== tmdbKey) await setTmdbKey(keyInput.value.trim());
-    const results = await testConnections();
+    const results = [...await testConnections(), await testWorker()];
     out.replaceChildren(...results.map((r) => el('li', { className: r.ok ? 'ok' : 'error', textContent: `${r.ok ? '✓' : '✗'} ${r.name}: ${r.detail}` })));
     e.target.disabled = false;
+  });
+
+  // ---------- eBay helper ----------
+  q('[data-field="workerUrl"]').value = worker.url;
+  q('[data-field="workerToken"]').value = worker.token;
+  q('[data-action="save-worker"]').addEventListener('click', async () => {
+    const err = q('[data-error="worker"]');
+    const url = q('[data-field="workerUrl"]').value.trim().replace(/\/+$/, '');
+    if (url && !validWorkerUrl(url)) {
+      err.textContent = 'Use your Worker\'s https://….workers.dev address (the app\'s security policy only allows workers.dev).';
+      err.hidden = false;
+      return;
+    }
+    err.hidden = true;
+    await setWorker(url, q('[data-field="workerToken"]').value);
+    toast(url ? 'eBay helper saved. Tap Test connections to check it.' : 'eBay helper removed.');
   });
 
   // ---------- retailer link check ----------
@@ -136,9 +155,12 @@ export async function renderSettings(params, ctx) {
     if (unknownHeaders.length) lines.push(`Ignored columns: ${unknownHeaders.join(', ')}.`);
     if (!toAdd.length) { err.textContent = lines.slice(1).join(' ') || 'Nothing to import.'; err.hidden = false; return; }
     if (!confirm(lines.join('\n'))) return;
-    for (const item of toAdd) await db.put('items', item);
-    toast(`Imported ${plural(toAdd.length, 'item')}.`);
+    await db.putMany('items', toAdd);
+    const key = (await getTmdbKey())?.trim();
+    const unmatched = toAdd.filter((i) => !i.tmdbId).map((i) => i.id);
+    toast(`Imported ${plural(toAdd.length, 'item')}.${key && unmatched.length ? ' Matching with TMDB in the background.' : ''}`);
     location.hash = '#/collection';
+    if (key && unmatched.length) runItemMatching({ ids: unmatched });
   });
 
   // ---------- backup ----------

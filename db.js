@@ -65,6 +65,26 @@ export async function put(store, value) {
   return completed(tx);
 }
 
+/** Write many records in one transaction (fast for bulk adds). */
+export async function putMany(store, values) {
+  if (!values.length) return;
+  const db = await openDb();
+  const tx = db.transaction(store, 'readwrite');
+  const os = tx.objectStore(store);
+  for (const v of values) os.put(v);
+  return completed(tx);
+}
+
+/** Delete many keys in one transaction. */
+export async function removeMany(store, keys) {
+  if (!keys.length) return;
+  const db = await openDb();
+  const tx = db.transaction(store, 'readwrite');
+  const os = tx.objectStore(store);
+  for (const k of keys) os.delete(k);
+  return completed(tx);
+}
+
 export async function remove(store, key) {
   const db = await openDb();
   const tx = db.transaction(store, 'readwrite');

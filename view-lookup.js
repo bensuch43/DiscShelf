@@ -1,14 +1,17 @@
 // Shared "fill from scan / title search" behaviour for the item and want forms.
 // The form must contain: [data-action="scan"], [data-action="search-title"],
 // [data-panel="lookup"], and inputs title, year, ean.
-// Barcode lookup services were removed in 0.5.0 (none allow browser requests),
-// so a scan fills the barcode, shows what this device already knows about it,
-// and hands over to TMDB title search.
+// A scan fills the barcode and shows what this device already knows about it.
+// With the eBay helper set up (0.7.0), it then reads eBay UK listings for that
+// barcode to get the title and edition, and matches the title on TMDB.
+// Without it, it hands over to TMDB title search.
 import { openScanner } from './scanner.js';
 import { tmdbSearch, cleanTitle } from './lookup.js';
 import { validateBarcode } from './ean.js';
 import * as db from './db.js';
 import { el, poster, titleYear } from './ui.js';
+import { identifyBarcode } from './ebay.js';
+import { chooseMatch } from './matching.js';
 
 /** Records on this device with this barcode. */
 async function localMatches(ean) {
@@ -25,7 +28,23 @@ export function wireLookup(form, extra, { onPosterChange } = {}) {
   const panel = form.querySelector('[data-panel="lookup"]');
   const say = (...nodes) => { panel.hidden = false; panel.replaceChildren(...nodes.filter(Boolean)); };
 
-  async function searchTmdb(query, preface = []) {
+  const setSelect = (select, value) => {
+    if (!value || !select || ![...select.options].some((o) => o.value === value)) return false;
+    select.value = value;
+    select.dispatchEvent(new Event('change'));
+    return true;
+  };
+
+  function applyResult(res) {
+    f.title.value = res.title;
+    if (res.year) f.year.value = String(res.year);
+    Object.assign(extra, { tmdbId: res.tmdbId, posterPath: res.posterPath, mediaType: res.mediaType });
+    onPosterChange?.(res.posterPath);
+    f.title.dispatchEvent(new Event('input'));
+  }
+
+  /** autoPick: when set and exactly one result clearly fits, fill it in without asking. */
+  async function searchTmdb(query, preface = [], { autoPick = false } = {}) {
     const q = cleanTitle(query) || query.trim();
     if (!q) {
       say(...preface, el('p', { className: 'hint', textContent: 'Type the title above, then tap Search title.' }));
@@ -44,21 +63,24 @@ export function wireLookup(form, extra, { onPosterChange } = {}) {
     } else if (!r.results.length) {
       nodes.push(el('p', { className: 'hint', textContent: `No TMDB matches for "${q}". Try fewer words.` }));
     } else {
-      nodes.push(el('p', { className: 'hint', textContent: 'Pick the film or series:' }));
       const list = el('ul', { className: 'pick-list' });
       for (const res of r.results) {
         const btn = el('button', { type: 'button', className: 'pick' },
           poster(res.posterPath),
           el('span', { textContent: `${titleYear(res)} · ${res.mediaType === 'tv' ? 'TV' : 'Film'}` }));
         btn.addEventListener('click', () => {
-          f.title.value = res.title;
-          if (res.year) f.year.value = String(res.year);
-          Object.assign(extra, { tmdbId: res.tmdbId, posterPath: res.posterPath, mediaType: res.mediaType });
-          onPosterChange?.(res.posterPath);
-          f.title.dispatchEvent(new Event('input'));
+          applyResult(res);
           say(el('p', { className: 'ok', textContent: `Filled from TMDB: ${titleYear(res)}. Check the edition details below.` }));
         });
         list.append(el('li', {}, btn));
+      }
+      const auto = autoPick ? chooseMatch({ title: q }, r.results) : null;
+      if (auto?.state === 'matched') {
+        const res = r.results.find((x) => x.tmdbId === auto.match.tmdbId);
+        applyResult(res);
+        nodes.push(el('p', { className: 'ok', textContent: `Identified as ${titleYear(res)}. Wrong film? Pick another:` }));
+      } else {
+        nodes.push(el('p', { className: 'hint', textContent: 'Pick the film or series:' }));
       }
       nodes.push(list);
     }
@@ -100,7 +122,26 @@ export function wireLookup(form, extra, { onPosterChange } = {}) {
       await searchTmdb(f.title.value, notes);
       return;
     }
-    notes.push(el('p', { className: 'hint', textContent: 'Free barcode databases don\'t allow lookups from this app, so type the title and tap Search title.' }));
+    // Identify the barcode from eBay UK listings (needs the eBay helper Worker).
+    say(...notes, el('p', { className: 'hint', textContent: 'Looking the barcode up on eBay…' }));
+    const id = await identifyBarcode(v.code);
+    if (id.status === 'ok' && id.found) {
+      const changed = [];
+      if (setSelect(f.format, id.format)) changed.push(id.format);
+      if (setSelect(f.packaging, id.packaging)) changed.push(id.packaging);
+      f.title.value = id.title;
+      notes.push(el('p', {}, `eBay listings${id.listings ? ` (${id.listings})` : ''} say: `, el('strong', { textContent: [id.title, ...changed].join(' · ') }),
+        id.cached ? el('span', { className: 'hint', textContent: ' (remembered on this device)' }) : null));
+      await searchTmdb(id.title, notes, { autoPick: true });
+      return;
+    }
+    const why = {
+      noworker: el('span', {}, 'To look barcodes up automatically, set up the eBay helper in ', el('a', { href: '#/settings', textContent: 'Settings' }), '. For now, type the title and tap Search title.'),
+      offline: 'You\'re offline. Type the title and tap Search title when you\'re back online.',
+      error: `${id.message || 'eBay lookup failed.'} Type the title and tap Search title.`,
+      ok: 'No eBay UK listings for this barcode right now. Type the title and tap Search title.',
+    }[id.status];
+    notes.push(el('p', { className: id.status === 'error' ? 'error' : 'hint' }, why));
     say(...notes);
     f.title.focus();
   }
@@ -110,4 +151,22 @@ export function wireLookup(form, extra, { onPosterChange } = {}) {
     if (code) await useBarcode(code);
   });
   form.querySelector('[data-action="search-title"]').addEventListener('click', () => searchTmdb(f.title.value));
+
+  return {
+    /** Show stored TMDB candidates (e.g. from background matching) for the user to pick. */
+    showCandidates(list, note) {
+      const ul = el('ul', { className: 'pick-list' });
+      for (const res of list) {
+        const btn = el('button', { type: 'button', className: 'pick' }, poster(res.posterPath),
+          el('span', { textContent: `${titleYear(res)} · ${res.mediaType === 'tv' ? 'TV' : 'Film'}` }));
+        btn.addEventListener('click', () => {
+          applyResult(res);
+          say(el('p', { className: 'ok', textContent: `Matched to ${titleYear(res)}. Save to keep it.` }));
+        });
+        ul.append(el('li', {}, btn));
+      }
+      say(el('p', { className: 'hint', textContent: note }), ul);
+    },
+    note(text) { say(el('p', { className: 'hint', textContent: text })); },
+  };
 }
